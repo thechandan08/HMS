@@ -5,6 +5,7 @@ const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 
 const cfg = require('./config/env');
+const connectDB = require('./config/db');
 const sanitize = require('./middleware/sanitize');
 const { notFound, errorHandler } = require('./middleware/error');
 
@@ -30,6 +31,16 @@ if (!process.env.JEST_WORKER_ID && process.env.NODE_ENV !== 'test') app.use(morg
 
 // general rate limit for the whole API
 app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false }));
+
+// Make sure the database is connected before any API route runs. This sits inside the app itself, so it
+// works however the host starts it (local server, Vercel function or Vercel's own Express runtime).
+app.use('/api', (req, res, next) => {
+  if (req.method === 'OPTIONS' || req.path === '/health') return next();
+  connectDB().then(() => next()).catch((err) => {
+    console.error('MongoDB connection failed:', err.message);
+    res.status(503).json({ message: 'Cannot reach the database. Check MONGO_URI and the Atlas network access list.' });
+  });
+});
 
 app.get('/', (req, res) => res.json({ status: 'ok', message: 'ChanduMedics API is running. Try /api/health' }));
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
